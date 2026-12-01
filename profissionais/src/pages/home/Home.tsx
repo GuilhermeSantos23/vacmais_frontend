@@ -1,6 +1,6 @@
-import { type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Table } from 'antd';
+import { Alert, Table } from 'antd';
 import {
   CheckCircleOutlined,
   FileDoneOutlined,
@@ -12,7 +12,7 @@ import {
 } from '@ant-design/icons';
 import { useUser } from '../../hooks/useUser';
 import { STOCK_CRITICAL_THRESHOLD } from '../../utils/stockRules';
-import { getDashboardData } from '../../services/dashboardService';
+import { fetchDashboardData, type DashboardData } from '../../services/dashboardService';
 import { getFirstName } from '../../utils/name';
 
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
@@ -26,7 +26,7 @@ function Card({ children, className = '' }: { children: ReactNode; className?: s
 interface IndicatorCardProps {
   icon: ReactNode;
   title: string;
-  value: number;
+  value: number | string;
   to: string;
 }
 
@@ -74,11 +74,34 @@ const stockColumns = [
 
 function Home() {
   const { userName } = useUser();
+  const [loading, setLoading] = useState(true);
+  const [dashboard, setDashboard] = useState<DashboardData>({
+    vacinasHoje: null,
+    cadernetasSemana: null,
+    vacinasMes: null,
+    lastApplications: [],
+    criticalStock: [],
+  });
 
-  const dashboard = getDashboardData();
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      setLoading(true);
+      try {
+        const data = await fetchDashboardData();
+        if (active) setDashboard(data);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const criticalStock = dashboard.criticalStock;
 
- 
   return (
     <div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -91,24 +114,27 @@ function Home() {
 
       </div>
 
+      {dashboard.errorMessage && (
+        <Alert type="error" message={dashboard.errorMessage} showIcon className="mt-6" />
+      )}
+
       <div className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-3">
         <IndicatorCard
           icon={<CheckCircleOutlined />}
           title="Total de vacinas aplicadas hoje"
-          value={dashboard.vacinasHoje}
+          value={loading ? '...' : (dashboard.vacinasHoje ?? '—')}
           to="/historico"
         />
         <IndicatorCard
           icon={<FileDoneOutlined />}
           title="Total de cadernetas registradas esta semana"
-          value={dashboard.cadernetasSemana}
+          value={loading ? '...' : (dashboard.cadernetasSemana ?? '—')}
           to="/historico"
         />
         <IndicatorCard
           icon={<BarChartOutlined />}
           title="Total de vacinas aplicadas no mês"
-          value={dashboard.vacinasMes}
-
+          value={loading ? '...' : (dashboard.vacinasMes ?? '—')}
           to="/historico"
         />
       </div>

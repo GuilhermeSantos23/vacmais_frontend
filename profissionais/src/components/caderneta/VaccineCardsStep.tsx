@@ -9,6 +9,8 @@ import type { RecorteId } from '../../types/vaccine';
 interface Props {
   cards: CardsByRecorte;
   age: number;
+  faixaAtual?: RecorteId;
+  gruposPermitidos?: RecorteId[];
   birthDateIso: string;
   entries: CardEntries;
   activeTab: RecorteId;
@@ -93,10 +95,12 @@ function CardRow({
 
 /** Cards de vacina e dose prevista, agrupados por faixa etária. Grupos acima da idade do cidadão ficam bloqueados. */
 export default function VaccineCardsStep({
-  cards, age, birthDateIso, entries, activeTab, showErrors, onTabChange, onStatusChange, onFieldChange, onMarkPendingAsNotTaken,
+  cards, age, faixaAtual, gruposPermitidos, birthDateIso, entries, activeTab, showErrors, onTabChange, onStatusChange, onFieldChange, onMarkPendingAsNotTaken,
 }: Props) {
   const activeCards = cards[activeTab];
   const pending = activeCards.filter((card) => !entries[card.key]).length;
+  const ageOrder: Exclude<RecorteId, 'anual'>[] = ['crianca', 'adolescente', 'jovem', 'adulto', 'idoso'];
+  const faixaIndex = faixaAtual && faixaAtual !== 'anual' ? ageOrder.indexOf(faixaAtual) : -1;
 
   return (
     <Section title="Vacinas previstas">
@@ -107,7 +111,10 @@ export default function VaccineCardsStep({
 
       <div className="mb-4 flex flex-wrap gap-1 border-b border-gray-200 pb-2" role="tablist">
         {RECORTES.map((recorte) => {
-          const available = isRecorteAvailableForAge(recorte.id, age);
+          const recorteAgeIndex = recorte.id !== 'anual' ? ageOrder.indexOf(recorte.id) : -1;
+          const allowedByFaixaAtual = faixaIndex === -1 || recorte.id === 'anual' || recorteAgeIndex <= faixaIndex;
+          const allowedByBackendList = !gruposPermitidos || gruposPermitidos.includes(recorte.id);
+          const available = isRecorteAvailableForAge(recorte.id, age) && allowedByFaixaAtual && allowedByBackendList;
           const total = cards[recorte.id].length;
           const done = cards[recorte.id].filter((card) => entries[card.key]).length;
           return (

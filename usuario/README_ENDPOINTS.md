@@ -2,7 +2,7 @@
 
 Este documento foi montado a partir das rotas declaradas no backend Vac+ entregue junto ao projeto. A constante `ENDPOINTS`, em `src/services/endpoints.ts`, mantém os caminhos centralizados para facilitar a futura integração das telas.
 
-**Escopo desta entrega:** somente o fluxo de autenticação/sessão foi conectado nesta etapa. As demais rotas abaixo estão catalogadas, mas NÃO foram ligadas aos componentes nem substituíram os mocks. Essa migração será feita gradualmente, tela por tela, conforme solicitação posterior ao Antigravity.
+**Status geral do módulo:** as telas e fluxos do cidadão foram integrados aos endpoints catalogados. Permanecem como pendências externas apenas o compartilhamento por QR code da caderneta e a persistência remota das permissões granulares (sem endpoints no backend).
 
 ## Configuração
 
@@ -108,14 +108,20 @@ Os perfis `admin_unidade`, `admin_regional` e `profissional` seguem a mesma regr
 
 O cidadão cria a própria conta e escolhe uma senha definitiva durante o cadastro. Não recebe senha provisória e não deve ser encaminhado à troca obrigatória no primeiro acesso. Diferentemente dos outros três perfis, pode alterar a própria senha autenticado por `POST /conta/senha` e possui o fluxo de recuperação de acesso por e-mail implementado no backend.
 
+## Schemas validados (campos obrigatórios no body)
+
+Validados via resposta `422` do backend para integração dos formulários:
+
+- **`POST /cidadao/cadastro`:** `cpf`, `nome`, `data_nascimento`, `email`, `cep`, `senha`, `aceite_termos`, `aceite_termos_versao` (além dos opcionais `telefone`, `cartao_sus`, `nome_mae`, `nome_pai`).
+- **`POST /auth/recuperacao/solicitar`:** `cpf`.
+- **`POST /auth/recuperacao/validar`:** `cpf`, `codigo`.
+- **`POST /auth/recuperacao/nova-senha`:** `recuperacao_token`, `senha_nova`, `confirmacao`.
+- **`POST /auth/recuperacao/entrar`:** `recuperacao_token`.
+
 ## Situação dos dados da interface
-A recuperação do Cidadão está catalogada, mas a tela `RecuperarAcesso` ainda não foi conectada nesta etapa.
 
-
-- Login, segundo fator, sessão, restauração após recarregar, proteção de rotas, logout e troca obrigatória de senha são integrados ao Render.
-- Dashboards, relatórios, perfil, gestão e demais telas continuam usando o que já existia no frontend (incluindo mocks ou estado local), a menos que o README marque explicitamente o fluxo como conectado.
-- Criar uma constante em `ENDPOINTS` não significa que uma tela já consome aquele endpoint.
-- Nenhuma tela operacional foi migrada para dados reais nesta etapa.
+- **Conectados:** Login, 2FA, sessão (`GET /conta/eu`), logout, troca de senha (`POST /conta/senha`), cadastro (`POST /cidadao/cadastro`), recuperação de acesso (`/auth/recuperacao/*`), Home (resumo vacinal e alertas de surto), notificações (`/notificacoes/*`), perfil (`GET/PATCH /cidadao/eu`, `GET /cidadao/eu/conta`, `PUT /cidadao/avatar`, `/cidadao/email/*`), segurança (`PUT /conta/dois-fatores`), dispositivos (`GET /conta/dispositivos`), caderneta (`/cidadao/caderneta/completa`, `/cidadao/condicoes`), histórico vacinal (`/cidadao/caderneta/situacao`), calendário (`/calendario`), informativos (`/informativos`) e unidades próximas (`/unidades/proximas`, `/cidadao/localizacao-sessao`).
+- **Locais / sem endpoint no backend:** preferências visuais (`localStorage` em `PreferencesTab`), permissões granulares além da localização de sessão (`PermissionsTab`) e compartilhamento por QR code na caderneta (`CadernetaVacinacao`).
 
 ## Restrições importantes do backend
 

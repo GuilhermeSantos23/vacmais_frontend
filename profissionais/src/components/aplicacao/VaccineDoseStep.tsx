@@ -3,6 +3,7 @@ import { Section, FieldError, FieldLabel } from './Section';
 import { RECORTES } from '../../data/vaccinesData';
 import { isRecorteAvailableForAge } from '../../utils/ageRules';
 import { getDoseStatus, type ApplicationFormErrors, type ApplicationFormValues } from '../../utils/applicationRules';
+import type { DoseEligibility } from '../../services/cadernetaService';
 import type { VaccinationRecord } from '../../types/vaccinationRecord';
 import type { Momento, VaccineOption } from '../../types/vaccine';
 
@@ -10,6 +11,7 @@ interface Props {
   values: ApplicationFormValues;
   errors: ApplicationFormErrors;
   records: VaccinationRecord[];
+  eligibilityByDose?: Map<string, DoseEligibility>;
   patientAge: number;
   momentos: Momento[];
   vacina: VaccineOption | undefined;
@@ -20,7 +22,7 @@ interface Props {
 }
 
 export default function VaccineDoseStep({
-  values, errors, records, patientAge, momentos, vacina,
+  values, errors, records, eligibilityByDose, patientAge, momentos, vacina,
   onRecorteChange, onMomentoChange, onVacinaChange, onDoseChange,
 }: Props) {
   const momento = momentos.find((item) => item.id === values.momentoId);
@@ -82,11 +84,23 @@ export default function VaccineDoseStep({
           <div className="divide-y divide-gray-100 rounded-md border border-gray-200">
             {vacina.doses.map((dose) => {
               const status = getDoseStatus(records, vacina.id, dose.id, values.applicationDate);
+              const backendEligibility =
+                eligibilityByDose?.get(`${vacina.id.toLowerCase()}::${dose.id.toLowerCase()}`) ??
+                eligibilityByDose?.get(`${vacina.name.toLowerCase()}::${dose.label.toLowerCase()}`) ??
+                eligibilityByDose?.get(vacina.id.toLowerCase()) ??
+                eligibilityByDose?.get(vacina.name.toLowerCase());
+              const blockedByBackend = backendEligibility ? !backendEligibility.podeSerAplicadaAgora : false;
+              const canRegister = status.canRegister && !blockedByBackend;
+              const statusText = blockedByBackend
+                ? backendEligibility?.motivo || 'Indisponível para aplicação no momento'
+                : status.kind === 'aplicada'
+                  ? status.message
+                  : `Prevista · ${status.message.toLowerCase()}`;
               return (
                 <label
                   key={dose.id}
                   className={`flex items-center justify-between gap-3 px-4 py-3 text-sm ${
-                    status.canRegister ? 'cursor-pointer hover:bg-gray-50' : 'cursor-not-allowed bg-gray-50 text-gray-500'
+                    canRegister ? 'cursor-pointer hover:bg-gray-50' : 'cursor-not-allowed bg-gray-50 text-gray-500'
                   }`}
                 >
                   <span className="flex items-center gap-3">
@@ -95,14 +109,14 @@ export default function VaccineDoseStep({
                       name="dose"
                       value={dose.id}
                       checked={values.doseId === dose.id}
-                      disabled={!status.canRegister}
+                      disabled={!canRegister}
                       onChange={() => onDoseChange(dose.id)}
                       className="accent-emerald-700"
                     />
                     <span className="font-medium text-gray-900">{dose.label}</span>
                   </span>
                   <span className={status.kind === 'aplicada' ? 'text-xs font-semibold text-emerald-800' : 'text-xs text-gray-600'}>
-                    {status.kind === 'aplicada' ? status.message : `Prevista · ${status.message.toLowerCase()}`}
+                    {statusText}
                   </span>
                 </label>
               );

@@ -1,6 +1,8 @@
 import type { SensitiveCondition } from './vaccine';
 
 export interface Patient {
+  id?: number;
+  tokenValidacao?: string;
   cpfDigits: string;
   cpfFormatted: string;
   name: string;
