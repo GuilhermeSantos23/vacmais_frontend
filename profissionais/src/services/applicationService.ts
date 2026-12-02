@@ -7,8 +7,14 @@ import { isValidApplicationDate } from '../utils/dateRules';
 /** Erro com mensagem própria para o profissional (a tela exibe o texto). */
 export class ApplicationRegistrationError extends Error {}
 
+function toNumericOrRaw(value: string | undefined, fallback: string): string | number {
+  const target = value ?? fallback;
+  const numeric = Number(target);
+  return Number.isFinite(numeric) && target.trim() !== '' ? numeric : target;
+}
+
 export async function registerApplication(
-  application: Omit<VaccineApplication, 'id'>,
+  application: Omit<VaccineApplication, 'id'> & { loteId?: string; remessaId?: string },
   patient: Patient,
 ): Promise<void> {
   if (patient.cpfFormatted !== application.patientCpf) {
@@ -23,7 +29,6 @@ export async function registerApplication(
     throw new ApplicationRegistrationError('A data da aplicação é inválida ou está no futuro.');
   }
 
-  const numericLotId = Number(application.lotId);
   try {
     await apiRequest(ENDPOINTS.vaccinations.applications(patient.id), {
       method: 'POST',
@@ -32,8 +37,8 @@ export async function registerApplication(
         vacina_nome: application.vaccineName,
         dose_id: application.doseId,
         dose_label: application.doseLabel,
-        lote_id: Number.isFinite(numericLotId) ? numericLotId : application.lotId,
-        remessa_id: Number.isFinite(numericLotId) ? numericLotId : application.lotId,
+        lote_id: toNumericOrRaw(application.loteId, application.lotId),
+        remessa_id: toNumericOrRaw(application.remessaId, application.lotId),
         lote_codigo: application.lotCode,
         data_aplicacao: application.applicationDate,
         momento_id: application.momentoId,

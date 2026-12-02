@@ -9,6 +9,8 @@ export interface Patient {
   birthDate: string;
   age: number;
   hasCaderneta: boolean;
+  hasAccount?: boolean;
+  situacao?: string;
   sensitiveCondition?: SensitiveCondition;
   susCard?: string;
   motherName?: string;

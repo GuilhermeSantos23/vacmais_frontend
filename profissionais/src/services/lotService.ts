@@ -37,9 +37,13 @@ function num(val: unknown): number {
 function mapLot(item: AnyObj, idx: number): VaccineLot {
   const vaccineName = str(item, 'vacina_nome', 'vacina', 'nome_vacina') || '—';
   const vaccineId = str(item, 'vacina_id', 'vacina_codigo') || vaccineName;
+  const loteId = str(item, 'lote_id', 'id') || undefined;
+  const remessaId = str(item, 'remessa_id', 'id') || undefined;
 
   return {
-    id: str(item, 'lote_id', 'id', 'remessa_id') || `lot-${idx}`,
+    id: str(item, 'remessa_id', 'lote_id', 'id') || `lot-${idx}`,
+    loteId,
+    remessaId,
     code: str(item, 'lote_codigo', 'codigo_lote', 'codigo', 'lote') || '—',
     vaccineId,
     vaccineName,

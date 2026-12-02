@@ -1,5 +1,5 @@
 import { ENDPOINTS } from './endpoints';
-import { apiRequest } from './apiClient';
+import { ApiError, apiRequest } from './apiClient';
 import {
   clearSession,
   clearTwoFactorChallenge,
@@ -19,6 +19,13 @@ export interface ContaAtual {
   id: number;
   nome: string;
   email: string;
+  cpf?: string | null;
+  cpf_numero?: string | null;
+  telefone?: string | null;
+  coren_numero?: string | number | null;
+  coren?: string | null;
+  cofen?: string | null;
+  registro_profissional?: string | null;
   unidade_id: number | null;
   unidade_codigo: string | null;
   unidade_nome: string | null;
@@ -133,8 +140,59 @@ export async function reenviarDoisFatores(): Promise<string> {
   return response.mensagem;
 }
 
+type AnyObj = Record<string, unknown>;
+
+function pickString(sources: (AnyObj | undefined)[], ...keys: string[]): string | undefined {
+  for (const src of sources) {
+    if (!src) continue;
+    for (const k of keys) {
+      const val = src[k];
+      if (typeof val === 'string' && val.trim()) return val.trim();
+      if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+    }
+  }
+  return undefined;
+}
+
+function asObj(val: unknown): AnyObj | undefined {
+  return val && typeof val === 'object' && !Array.isArray(val) ? (val as AnyObj) : undefined;
+}
+
+function normalizeAccount(raw: ContaAtual & AnyObj): ContaAtual {
+  const sources = [
+    raw,
+    asObj(raw.profissional),
+    asObj(raw.dados_profissionais),
+    asObj(raw.dados),
+    asObj(raw.conta),
+    asObj(raw.usuario),
+    asObj(raw.perfil_dados),
+  ];
+
+  const cpf = pickString(sources, 'cpf', 'cpf_numero', 'documento', 'cpf_profissional');
+  const telefone = pickString(sources, 'telefone', 'celular', 'phone', 'telefone_contato');
+  const corenNumero = pickString(
+    sources,
+    'coren_numero',
+    'coren',
+    'numero_coren',
+    'registro_profissional',
+    'cofen',
+  );
+  const unidadeNome = pickString(sources, 'unidade_nome', 'unidade') ?? raw.unidade_nome;
+
+  return {
+    ...raw,
+    cpf: cpf ?? raw.cpf ?? null,
+    telefone: telefone ?? raw.telefone ?? null,
+    coren_numero: corenNumero ?? raw.coren_numero ?? null,
+    unidade_nome: unidadeNome,
+  };
+}
+
 export async function obterContaAtual(): Promise<ContaAtual> {
-  const account = await apiRequest<ContaAtual>(ENDPOINTS.account.me);
+  const raw = await apiRequest<ContaAtual & AnyObj>(ENDPOINTS.account.me);
+  const account = normalizeAccount(raw);
   saveAccount(account);
   return account;
 }
@@ -179,6 +237,161 @@ export function cancelarDesafioDoisFatores(): void {
   clearTwoFactorChallenge();
 }
 
+export interface DispositivoConectadoApi {
+  id?: number | string;
+  nome?: string | null;
+  dispositivo?: string | null;
+  tipo?: string | null;
+  tipo_dispositivo?: string | null;
+  navegador?: string | null;
+  browser?: string | null;
+  sistema_operacional?: string | null;
+  os?: string | null;
+  ip?: string | null;
+  localizacao?: string | null;
+  cidade?: string | null;
+  criado_em?: string | null;
+  primeiro_registro?: string | null;
+  ultimo_acesso?: string | null;
+  atual?: boolean;
+  dispositivo_atual?: boolean;
+  revogado?: boolean;
+  revogado_em?: string | null;
+  ativo?: boolean;
+  status?: string | null;
+}
+
 export function possuiSessao(): boolean {
   return Boolean(getAccessToken());
+}
+
+export async function configurarDoisFatores(
+  ativo: boolean,
+): Promise<{ dois_fatores_ativo: boolean; mensagem?: string }> {
+  return apiRequest<{ dois_fatores_ativo: boolean; mensagem?: string }>(ENDPOINTS.account.configureTwoFactor, {
+    method: 'PUT',
+    body: { ativo },
+  });
+}
+
+export type SolicitacaoRecuperacaoResultado =
+  | { status: 'enviado'; mensagem: string; emailMascarado?: string }
+  | { status: 'aguardar'; segundos: number }
+  | { status: 'erro_conexao' }
+  | { status: 'erro'; mensagem: string };
+
+export type ValidacaoRecuperacaoResultado =
+  | { status: 'ok'; auth: ResultadoAutenticacao }
+  | { status: 'invalido'; mensagem?: string }
+  | { status: 'expirado' }
+  | { status: 'tentativas_excedidas' }
+  | { status: 'erro_conexao' }
+  | { status: 'erro'; mensagem: string };
+
+function extrairSegundosAguardar(payload: unknown): number {
+  if (payload && typeof payload === 'object') {
+    const obj = payload as Record<string, unknown>;
+    if (typeof obj.segundos === 'number' && obj.segundos > 0) return obj.segundos;
+    if (typeof obj.retry_after === 'number' && obj.retry_after > 0) return obj.retry_after;
+  }
+  return 60;
+}
+
+export async function solicitarRecuperacaoSenha(
+  cpf: string,
+  codigoUnidade: string,
+): Promise<SolicitacaoRecuperacaoResultado> {
+  try {
+    const response = await apiRequest<{
+      mensagem?: string;
+      email_mascarado?: string;
+      email?: string;
+      destino?: string;
+    }>(ENDPOINTS.auth.requestPasswordRecovery, {
+      method: 'POST',
+      auth: false,
+      body: {
+        cpf: apenasDigitos(cpf),
+        codigo_unidade: apenasDigitos(codigoUnidade),
+      },
+    });
+
+    const emailMascarado = response?.email_mascarado ?? response?.email ?? response?.destino;
+    return {
+      status: 'enviado',
+      mensagem:
+        response?.mensagem ??
+        'Se houver uma conta com estes dados, enviamos um código de 6 números para o e-mail cadastrado.',
+      emailMascarado: emailMascarado?.trim() || undefined,
+    };
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.status === 0) return { status: 'erro_conexao' };
+      if (error.status === 429) {
+        return { status: 'aguardar', segundos: extrairSegundosAguardar(error.payload) };
+      }
+      return { status: 'erro', mensagem: error.message };
+    }
+    return { status: 'erro_conexao' };
+  }
+}
+
+export async function validarCodigoRecuperacaoSenha(
+  cpf: string,
+  codigoUnidade: string,
+  codigo: string,
+): Promise<ValidacaoRecuperacaoResultado> {
+  try {
+    const response = await apiRequest<RespostaLogin & { mensagem?: string }>(
+      ENDPOINTS.auth.validatePasswordRecovery,
+      {
+        method: 'POST',
+        auth: false,
+        body: {
+          cpf: apenasDigitos(cpf),
+          codigo_unidade: apenasDigitos(codigoUnidade),
+          codigo: apenasDigitos(codigo),
+        },
+      },
+    );
+
+    if (!response?.access_token && !response?.dois_fatores_necessario) {
+      return {
+        status: 'erro',
+        mensagem:
+          response?.mensagem ??
+          'O servidor validou a solicitação, mas não retornou os dados de autenticação.',
+      };
+    }
+
+    const auth = await concluirAutenticacao(response);
+    return { status: 'ok', auth };
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.status === 0) return { status: 'erro_conexao' };
+      const msg = error.message.toLowerCase();
+      if (error.status === 429 || msg.includes('tentativas')) {
+        return { status: 'tentativas_excedidas' };
+      }
+      if (msg.includes('expir')) {
+        return { status: 'expirado' };
+      }
+      if (error.status === 400 || error.status === 401 || error.status === 422) {
+        return { status: 'invalido', mensagem: error.message };
+      }
+      return { status: 'erro', mensagem: error.message };
+    }
+    if (error instanceof Error) {
+      return { status: 'erro', mensagem: error.message };
+    }
+    return { status: 'erro_conexao' };
+  }
+}
+
+export async function listarDispositivosConectados(): Promise<DispositivoConectadoApi[]> {
+  const result = await apiRequest<
+    DispositivoConectadoApi[] | { dispositivos?: DispositivoConectadoApi[]; items?: DispositivoConectadoApi[] }
+  >(ENDPOINTS.account.devices);
+  if (Array.isArray(result)) return result;
+  return result.dispositivos ?? result.items ?? [];
 }

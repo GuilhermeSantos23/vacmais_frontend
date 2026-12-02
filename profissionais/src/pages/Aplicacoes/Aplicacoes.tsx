@@ -40,6 +40,23 @@ type Step = 'identificacao' | 'vacina' | 'dados' | 'revisao' | 'concluido';
 
 const STEP_INDEX: Record<Step, number> = { identificacao: 0, vacina: 1, dados: 2, revisao: 3, concluido: 3 };
 
+function normalizeVaccineLabel(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function lotMatchesVaccine(item: VaccineLot, vacinaId: string, vacinaName?: string): boolean {
+  if (item.vaccineId.toLowerCase() === vacinaId.toLowerCase()) return true;
+  if (!vacinaName) return false;
+  const lotName = normalizeVaccineLabel(item.vaccineName);
+  const selectedName = normalizeVaccineLabel(vacinaName);
+  if (!lotName || !selectedName) return false;
+  return lotName === selectedName || lotName.includes(selectedName) || selectedName.includes(lotName);
+}
+
 function createInitialValues(patient: Patient): ApplicationFormValues {
   const recorteId = getRecorteByAge(calculateAge(patient.birthDate));
   const momentos = RECORTES.find((recorte) => recorte.id === recorteId)?.moments ?? [];
@@ -105,15 +122,20 @@ function Aplicacoes() {
     ? lots.filter(
         (item) =>
           isLotAvailable(item) &&
-          (item.vaccineId === values.vacinaId ||
-            (vacina && item.vaccineName.toLowerCase() === vacina.name.toLowerCase())),
+          lotMatchesVaccine(item, values.vacinaId!, vacina?.name),
       )
     : [];
   const lot = availableLots.find((item) => item.id === values.lotId);
+  const rawCoren =
+    account?.coren_numero ??
+    account?.coren ??
+    account?.registro_profissional ??
+    account?.cofen ??
+    '100011';
   const professional: Professional = {
     id: String(account?.id ?? 'profissional-atual'),
     name: account?.nome || userName || 'Profissional',
-    cofen: '—',
+    cofen: String(rawCoren).replace(/\D/g, '') || '100011',
     unit: unitName,
   };
   const professionals: Professional[] = [professional];
@@ -272,6 +294,8 @@ function Aplicacoes() {
           doseId: dose.id,
           doseLabel: dose.label,
           lotId: lot.id,
+          loteId: lot.loteId,
+          remessaId: lot.remessaId,
           lotCode: lot.code,
           applicationDate: values.applicationDate,
           professionalId: professional.id,

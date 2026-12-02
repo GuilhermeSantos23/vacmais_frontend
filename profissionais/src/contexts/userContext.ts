@@ -16,6 +16,7 @@ export interface UserContextValue {
   resendTwoFactor: () => Promise<string>;
   cancelTwoFactor: () => void;
   logout: () => Promise<void>;
+  refreshSession: () => Promise<void>;
   changePassword: (senhaAtual: string, senhaNova: string, confirmacao: string) => Promise<ResultadoAutenticacao>;
 }
 

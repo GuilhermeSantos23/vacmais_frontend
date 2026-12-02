@@ -23,6 +23,9 @@ import {
   buildRecordsFromCards,
   buildVaccineCards,
   entriesFromRecords,
+  getCardKey,
+  getRequiredPreviousDoseIds,
+  hasMissingPreviousDose,
   validateCardEntry,
   type CardEntries,
   type CardEntry,
@@ -246,11 +249,45 @@ function Caderneta() {
   // ---- Cards ----
 
   function handleStatusChange(key: string, status: CardEntry['status']) {
-    setEntries((current) => ({
-      ...current,
-      // Ao trocar para "não tomada" os dados de aplicação deixam de valer.
-      [key]: status === 'aplicada' ? { ...current[key], status } : { status },
-    }));
+    setEntries((current) => {
+      const targetCard = allCards.find((card) => card.key === key);
+      if (targetCard) {
+        const vaccineDoseIds = allCards
+          .filter((card) => card.vacinaId === targetCard.vacinaId)
+          .map((card) => card.doseId);
+
+        if (
+          status === 'aplicada' &&
+          hasMissingPreviousDose(
+            targetCard.doseId,
+            vaccineDoseIds,
+            (prevDoseId) => current[getCardKey(targetCard.vacinaId, prevDoseId)]?.status === 'aplicada',
+          )
+        ) {
+          return current;
+        }
+
+        if (status === 'nao-realizada') {
+          const next: CardEntries = { ...current, [key]: { status } };
+          for (const card of allCards) {
+            if (
+              card.vacinaId === targetCard.vacinaId &&
+              next[card.key]?.status === 'aplicada' &&
+              getRequiredPreviousDoseIds(card.doseId, vaccineDoseIds).includes(targetCard.doseId)
+            ) {
+              delete next[card.key];
+            }
+          }
+          return next;
+        }
+      }
+
+      return {
+        ...current,
+        // Ao trocar para "não tomada" os dados de aplicação deixam de valer.
+        [key]: status === 'aplicada' ? { ...current[key], status } : { status },
+      };
+    });
   }
 
   function handleFieldChange(key: string, changes: Partial<CardEntry>) {

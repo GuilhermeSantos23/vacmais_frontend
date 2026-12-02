@@ -1,6 +1,10 @@
 import { fetchHistoryEvents } from './historyService';
 import { fetchAvailableShipments } from './lotService';
-import { STOCK_CRITICAL_THRESHOLD } from '../utils/stockRules';
+import { MOCK_APPLICATIONS } from '../data/mockApplications';
+import { LAST_APPLICATIONS, type LastApplication } from '../data/mockDashboard';
+import { MOCK_HISTORY } from '../data/mockHistory';
+import { MOCK_LOTS } from '../data/mockLots';
+import { getVaccineStock, STOCK_CRITICAL_THRESHOLD } from '../utils/stockRules';
 
 export interface DashboardApplicationRow {
   id: string;
@@ -97,5 +101,69 @@ export async function fetchDashboardData(today = new Date()): Promise<DashboardD
     lastApplications,
     criticalStock,
     errorMessage,
+  };
+}
+
+export interface LegacyDashboardData {
+  vacinasHoje: number;
+  cadernetasSemana: number;
+  vacinasMes: number;
+  lastApplications: LastApplication[];
+  criticalStock: { vaccine: string; currentStock: number }[];
+}
+
+export function getDashboardData(today = new Date()): LegacyDashboardData {
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  const todayKey = `${year}-${month}-${day}`;
+  const monthKey = `${year}-${month}`;
+
+  const vacinasHoje = MOCK_APPLICATIONS.filter(
+    (application) => application.applicationDate === todayKey,
+  ).length;
+
+  const vacinasMes = MOCK_APPLICATIONS.filter(
+    (application) => application.applicationDate.startsWith(monthKey),
+  ).length;
+
+  const cadernetasSemana = MOCK_HISTORY.filter(
+    (entry) => entry.action === 'cadastrou-caderneta' && entry.timestamp.startsWith('Hoje'),
+  ).length;
+
+  const dynamicApplications: LastApplication[] = MOCK_APPLICATIONS.map((application) => {
+    const [y, m, d] = application.applicationDate.split('-');
+    return {
+      id: application.id,
+      dateTime: `${d}/${m}/${y}`,
+      patientName: application.patientName,
+      vaccine: application.vaccineName,
+      dose: application.doseLabel,
+      professional: application.professionalName,
+    };
+  });
+
+  const lastApplications = [...dynamicApplications, ...LAST_APPLICATIONS]
+    .filter((item, index, list) => list.findIndex((other) => other.id === item.id) === index)
+    .slice(0, 5);
+
+  const stockByVaccine = new Map<string, { vaccine: string; currentStock: number }>();
+  MOCK_LOTS.forEach((lot) => {
+    stockByVaccine.set(lot.vaccineId, {
+      vaccine: lot.vaccineName,
+      currentStock: getVaccineStock(MOCK_LOTS, lot.vaccineId),
+    });
+  });
+
+  const criticalStock = Array.from(stockByVaccine.values()).filter(
+    (item) => item.currentStock < STOCK_CRITICAL_THRESHOLD,
+  );
+
+  return {
+    vacinasHoje,
+    cadernetasSemana,
+    vacinasMes,
+    lastApplications,
+    criticalStock,
   };
 }

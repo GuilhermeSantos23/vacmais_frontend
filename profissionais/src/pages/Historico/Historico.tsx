@@ -1,18 +1,13 @@
-import { Alert, Segmented, Spin, Table, Tabs } from 'antd';
+import { Tabs, Segmented, Table } from 'antd';
 import { SearchOutlined, UserOutlined } from '@ant-design/icons';
-import { useEffect, useState } from 'react';
-import {
-  fetchHistoryEvents,
-  fetchHistoryPatients,
-  type HistoryEventRecord,
-  type HistoryPatientRecord,
-} from '../../services/historyService';
-import {
-  fetchHistoryLots,
-  fetchLotApplications,
-  type LotApplicationItem,
-} from '../../services/lotService';
-import type { VaccineLot } from '../../types/lot';
+import { useMemo, useState } from 'react';
+import { MOCK_HISTORY, type HistoryEntry } from '../../data/mockHistory';
+import { MOCK_APPLICATIONS } from '../../data/mockApplications';
+import { MOCK_LOTS } from '../../data/mockLots';
+import { getHistoryEntryTime } from '../../utils/historyOrder';
+
+const getAllApplications = () => MOCK_APPLICATIONS;
+const getLots = () => MOCK_LOTS;
 
 const columns = [
   { title: 'Horário', dataIndex: 'timestamp', key: 'timestamp' },
@@ -28,15 +23,7 @@ const columns = [
   { title: 'CPF', dataIndex: 'patientCpf', key: 'patientCpf' },
 ];
 
-function SearchBox({
-  value,
-  onChange,
-  placeholder,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-}) {
+function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return (
     <div className="relative mb-4">
       <SearchOutlined className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-gray-400" />
@@ -50,9 +37,8 @@ function SearchBox({
   );
 }
 
-function matchesQuery(entry: HistoryEventRecord, query: string) {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
+function matchesQuery(entry: HistoryEntry, query: string) {
+  const q = query.toLowerCase();
   return (
     entry.patientName.toLowerCase().includes(q) ||
     entry.patientCpf.toLowerCase().includes(q) ||
@@ -60,48 +46,72 @@ function matchesQuery(entry: HistoryEventRecord, query: string) {
   );
 }
 
-function RegistrosTab({
-  events,
-  loading,
-}: {
-  events: HistoryEventRecord[];
-  loading: boolean;
-}) {
+function formatHistoryDate(date: string): string {
+  const [year, month, day] = date.split('-');
+  return `${day}/${month}/${year}`;
+}
+
+function getIntegratedHistory(): HistoryEntry[] {
+  const applications = getAllApplications();
+  const lotById = new Map(getLots().map((lot) => [lot.id, lot]));
+  const applicationEntries: HistoryEntry[] = applications.map((application) => {
+    const lot = lotById.get(application.lotId);
+    const resolvedLotCode = lot?.code ?? application.lotCode;
+    return {
+      id: application.id,
+      action: 'aplicou-dose',
+      actionLabel: 'Aplicou dose',
+      detail: `${application.vaccineName} · ${application.doseLabel}`,
+      lotCode: resolvedLotCode,
+      timestamp: formatHistoryDate(application.applicationDate),
+      patientName: application.patientName,
+      patientCpf: application.patientCpf,
+    };
+  });
+
+  const mockHistoryWithoutDuplicatedApplications = MOCK_HISTORY.filter((entry) => {
+    if (entry.action !== 'aplicou-dose') return true;
+    return !applications.some(
+      (application) =>
+        application.patientCpf === entry.patientCpf &&
+        entry.detail.toLowerCase().includes(application.vaccineName.toLowerCase()) &&
+        entry.detail.toLowerCase().includes(application.doseLabel.toLowerCase()),
+    );
+  });
+
+  const combinedHistory = [...applicationEntries, ...mockHistoryWithoutDuplicatedApplications];
+
+  return combinedHistory.sort(
+    (a, b) => getHistoryEntryTime(b.timestamp) - getHistoryEntryTime(a.timestamp),
+  );
+}
+
+function RegistrosTab() {
   const [query, setQuery] = useState('');
-  const data = events.filter((entry) => matchesQuery(entry, query));
+  const history = useMemo(() => getIntegratedHistory(), []);
+  const data = history.filter((entry) => matchesQuery(entry, query));
 
   return (
     <div>
-      <SearchBox
-        value={query}
-        onChange={setQuery}
-        placeholder="Buscar por paciente, CPF ou vacina"
-      />
+      <SearchBox value={query} onChange={setQuery} placeholder="Buscar por paciente, CPF ou vacina" />
       <Table
         columns={columns}
         dataSource={data}
         rowKey="id"
         size="small"
-        loading={loading}
         pagination={false}
       />
     </div>
   );
 }
 
-function AplicacoesTab({
-  events,
-  loading,
-}: {
-  events: HistoryEventRecord[];
-  loading: boolean;
-}) {
+function AplicacoesTab() {
   const [query, setQuery] = useState('');
   const [filtro, setFiltro] = useState<'todas' | 'registradas' | 'alteradas'>('todas');
+  const history = useMemo(() => getIntegratedHistory(), []);
 
-  const data = events.filter((entry) => {
-    const isAplicacao =
-      entry.action === 'aplicou-dose' || entry.action === 'alterou-aplicacao';
+  const data = history.filter((entry) => {
+    const isAplicacao = entry.action === 'aplicou-dose' || entry.action === 'alterou-aplicacao';
     if (!isAplicacao) return false;
     if (filtro === 'registradas' && entry.action !== 'aplicou-dose') return false;
     if (filtro === 'alteradas' && entry.action !== 'alterou-aplicacao') return false;
@@ -112,11 +122,7 @@ function AplicacoesTab({
     <div>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex-1">
-          <SearchBox
-            value={query}
-            onChange={setQuery}
-            placeholder="Buscar por paciente, CPF ou vacina"
-          />
+          <SearchBox value={query} onChange={setQuery} placeholder="Buscar por paciente, CPF ou vacina" />
         </div>
         <Segmented
           value={filtro}
@@ -128,352 +134,196 @@ function AplicacoesTab({
           ]}
         />
       </div>
-      <Table
-        columns={columns}
-        dataSource={data}
-        rowKey="id"
-        size="small"
-        loading={loading}
-        pagination={false}
-      />
+      <Table columns={columns} dataSource={data} rowKey="id" size="small" pagination={false} />
     </div>
   );
 }
 
-function PacientesTab({ events }: { events: HistoryEventRecord[] }) {
+function PacientesTab() {
   const [query, setQuery] = useState('');
   const [selecionado, setSelecionado] = useState<string | null>(null);
-  const [patients, setPatients] = useState<HistoryPatientRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const history = useMemo(() => getIntegratedHistory(), []);
 
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      setLoading(true);
-      setError('');
-      try {
-        const list = await fetchHistoryPatients();
-        if (active) setPatients(list);
-      } catch (err) {
-        if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Não foi possível carregar os pacientes da unidade.',
-          );
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const q = query.trim().toLowerCase();
-  const filtered = patients.filter(
-    (p) =>
-      !q ||
-      p.name.toLowerCase().includes(q) ||
-      p.cpf.toLowerCase().includes(q),
-  );
+  const pacientesUnicos = Array.from(
+    new Map(
+      history.filter((entry) => entry.patientCpf !== '—').map((entry) => [
+        entry.patientCpf,
+        entry,
+      ]),
+    ).values(),
+  ).filter((entry) => matchesQuery(entry, query));
 
   const historicoPaciente = selecionado
-    ? events.filter((entry) => entry.patientCpf === selecionado)
+    ? history.filter((entry) => entry.patientCpf === selecionado)
     : [];
 
   return (
     <div>
-      <SearchBox
-        value={query}
-        onChange={setQuery}
-        placeholder="Buscar por paciente ou CPF"
-      />
+      <SearchBox value={query} onChange={setQuery} placeholder="Buscar por paciente, CPF ou vacina" />
 
-      {error && <Alert type="error" message={error} showIcon className="mb-4" />}
-
-      {loading ? (
-        <div className="flex justify-center py-8">
-          <Spin />
-        </div>
-      ) : filtered.length === 0 ? (
-        <p className="text-sm text-gray-500">Nenhum paciente encontrado.</p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {filtered.map((paciente) => (
-            <li key={paciente.cpf}>
-              <button
-                type="button"
-                onClick={() =>
-                  setSelecionado(
-                    selecionado === paciente.cpf ? null : paciente.cpf,
-                  )
-                }
-                className="flex w-full items-center justify-between rounded-lg border border-gray-100 p-4 text-left hover:bg-gray-50"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                    <UserOutlined />
-                  </span>
-                  <div>
-                    <p className="font-medium text-gray-900">{paciente.name}</p>
-                    <p className="text-sm text-gray-500">
-                      {paciente.lastActionLabel} · {paciente.lastTimestamp}
-                    </p>
-                  </div>
-                </div>
-                <span className="text-gray-400">
-                  {selecionado === paciente.cpf ? '−' : '+'}
+      <ul className="flex flex-col gap-2">
+        {pacientesUnicos.map((paciente) => (
+          <li key={paciente.patientCpf}>
+            <button
+              type="button"
+              onClick={() =>
+                setSelecionado(
+                  selecionado === paciente.patientCpf ? null : paciente.patientCpf,
+                )
+              }
+              className="flex w-full items-center justify-between rounded-lg border border-gray-100 p-4 text-left hover:bg-gray-50"
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                  <UserOutlined />
                 </span>
-              </button>
-
-              {selecionado === paciente.cpf && (
-                <div className="mt-2 ml-4 rounded-lg border border-gray-100 bg-gray-50 p-3">
-                  <Table
-                    columns={columns.filter(
-                      (c) => c.key !== 'patientName' && c.key !== 'patientCpf',
-                    )}
-                    dataSource={historicoPaciente}
-                    rowKey="id"
-                    size="small"
-                    pagination={false}
-                  />
+                <div>
+                  <p className="font-medium text-gray-900">{paciente.patientName}</p>
+                  <p className="text-sm text-gray-500">
+                    {paciente.actionLabel} · {paciente.timestamp}
+                  </p>
                 </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+              </div>
+              <span className="text-gray-400">{selecionado === paciente.patientCpf ? '−' : '+'}</span>
+            </button>
+
+            {selecionado === paciente.patientCpf && (
+              <div className="mt-2 ml-4 rounded-lg border border-gray-100 bg-gray-50 p-3">
+                <Table
+                  columns={columns.filter((c) => c.key !== 'patientName' && c.key !== 'patientCpf')}
+                  dataSource={historicoPaciente}
+                  rowKey="id"
+                  size="small"
+                  pagination={false}
+                />
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 function LoteTab() {
   const [query, setQuery] = useState('');
-  const [lots, setLots] = useState<VaccineLot[]>([]);
-  const [loadingLots, setLoadingLots] = useState(true);
-  const [lotsError, setLotsError] = useState('');
   const [loteSelecionadoId, setLoteSelecionadoId] = useState<string | null>(null);
-  const [lotApps, setLotApps] = useState<LotApplicationItem[]>([]);
-  const [loadingApps, setLoadingApps] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      setLoadingLots(true);
-      setLotsError('');
-      try {
-        const list = await fetchHistoryLots();
-        if (active) setLots(list);
-      } catch (err) {
-        if (active) {
-          setLotsError(
-            err instanceof Error
-              ? err.message
-              : 'Não foi possível carregar os lotes.',
-          );
-        }
-      } finally {
-        if (active) setLoadingLots(false);
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const normalizedQuery = query.trim().toLowerCase();
+
   const loteEncontrado = normalizedQuery
-    ? lots.find((lote) => lote.code.toLowerCase().includes(normalizedQuery))
+    ? getLots().find((lote) => lote.code.toLowerCase().includes(normalizedQuery))
     : undefined;
 
   function handleQueryChange(value: string) {
     setQuery(value);
     setLoteSelecionadoId(null);
-    setLotApps([]);
   }
 
-  async function handleSelectLot(lot: VaccineLot) {
-    setLoteSelecionadoId(lot.id);
-    setLoadingApps(true);
-    try {
-      const apps = await fetchLotApplications(lot.id);
-      setLotApps(apps);
-    } catch {
-      setLotApps([]);
-    } finally {
-      setLoadingApps(false);
-    }
-  }
-
-  const mostrarDetalhes =
-    Boolean(loteEncontrado) && loteSelecionadoId === loteEncontrado?.id;
+  const mostrarDetalhes = loteEncontrado && loteSelecionadoId === loteEncontrado.id;
+  const applications = getAllApplications();
+  const aplicacoesDoLote = mostrarDetalhes
+    ? applications.filter((application) => application.lotId === loteEncontrado.id)
+    : [];
 
   return (
     <div>
-      <SearchBox
-        value={query}
-        onChange={handleQueryChange}
-        placeholder="Pesquisar lote pelo código"
-      />
+      <SearchBox value={query} onChange={handleQueryChange} placeholder="Pesquisar lote pelo código" />
 
-      {lotsError && (
-        <Alert type="error" message={lotsError} showIcon className="mb-4" />
+      {!loteEncontrado && query.trim() && (
+        <p className="text-sm text-gray-500">Nenhum lote encontrado para &quot;{query}&quot;.</p>
       )}
 
-      {loadingLots ? (
-        <div className="flex justify-center py-8">
-          <Spin />
-        </div>
-      ) : (
-        <>
-          {!loteEncontrado && query.trim() && (
-            <p className="text-sm text-gray-500">
-              Nenhum lote encontrado para &quot;{query}&quot;.
+      {loteEncontrado && !mostrarDetalhes && (
+        <button
+          type="button"
+          onClick={() => setLoteSelecionadoId(loteEncontrado.id)}
+          className="flex w-full flex-col gap-3 rounded-lg border border-emerald-100 bg-emerald-50 p-4 text-left transition-colors hover:bg-emerald-100 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div>
+            <p className="text-xs font-semibold tracking-wide text-emerald-700 uppercase">Lote localizado</p>
+            <p className="mt-1 text-lg font-bold text-emerald-950">{loteEncontrado.code}</p>
+            <p className="text-sm text-emerald-800">{loteEncontrado.vaccineName}</p>
+          </div>
+          <div className="text-sm text-emerald-800 sm:text-right">
+            <p>Fabricante: {loteEncontrado.manufacturer}</p>
+            <p className="font-medium">
+              {loteEncontrado.quantity > 0
+                ? `Estoque atual: ${loteEncontrado.quantity} doses`
+                : 'Estoque atual: 0 doses (indisponível para novas aplicações)'}
             </p>
-          )}
+            <span className="mt-1 inline-block text-xs font-semibold text-emerald-700 underline">
+              Ver detalhes do lote
+            </span>
+          </div>
+        </button>
+      )}
 
-          {loteEncontrado && !mostrarDetalhes && (
-            <button
-              type="button"
-              onClick={() => void handleSelectLot(loteEncontrado)}
-              className="flex w-full flex-col gap-3 rounded-lg border border-emerald-100 bg-emerald-50 p-4 text-left transition-colors hover:bg-emerald-100 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div>
-                <p className="text-xs font-semibold tracking-wide text-emerald-700 uppercase">
-                  Lote localizado
-                </p>
-                <p className="mt-1 text-lg font-bold text-emerald-950">
-                  {loteEncontrado.code}
-                </p>
-                <p className="text-sm text-emerald-800">
-                  {loteEncontrado.vaccineName}
-                </p>
-              </div>
-              <div className="text-sm text-emerald-800 sm:text-right">
-                <p>Fabricante: {loteEncontrado.manufacturer}</p>
-                <p className="font-medium">
-                  {loteEncontrado.quantity > 0
-                    ? `Estoque atual: ${loteEncontrado.quantity} doses`
-                    : 'Estoque atual: 0 doses (indisponível para novas aplicações)'}
-                </p>
-                <span className="mt-1 inline-block text-xs font-semibold text-emerald-700 underline">
-                  Ver detalhes do lote
-                </span>
-              </div>
-            </button>
-          )}
+      {mostrarDetalhes && (
+        <div className="flex flex-col gap-4">
+          <button
+            type="button"
+            onClick={() => setLoteSelecionadoId(null)}
+            className="self-start text-sm font-medium text-emerald-700 hover:underline"
+          >
+            ← Voltar ao resultado
+          </button>
 
-          {loteEncontrado && mostrarDetalhes && (
-            <div className="flex flex-col gap-4">
-              <button
-                type="button"
-                onClick={() => setLoteSelecionadoId(null)}
-                className="self-start text-sm font-medium text-emerald-700 hover:underline"
-              >
-                ← Voltar ao resultado
-              </button>
-
-              <div className="flex flex-col gap-3 rounded-lg bg-emerald-950 p-5 text-white sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <p className="text-xs tracking-wide text-emerald-300 uppercase">
-                    Lote
-                  </p>
-                  <p className="mt-1 text-xl font-bold">{loteEncontrado.code}</p>
-                  <p className="mt-3 text-sm text-emerald-200">Fabricante</p>
-                  <p className="text-sm font-medium">
-                    {loteEncontrado.manufacturer}
-                  </p>
-                </div>
-                <div className="sm:text-right">
-                  <p className="text-sm text-emerald-200">Vacina</p>
-                  <p className="text-sm font-medium">
-                    {loteEncontrado.vaccineName}
-                  </p>
-                  <p className="mt-2 text-sm text-emerald-200">Estoque atual</p>
-                  <p className="text-sm font-medium">
-                    {loteEncontrado.quantity} doses
-                  </p>
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-gray-100 bg-white p-4">
-                <h3 className="mb-2 font-semibold text-gray-900">
-                  Aplicações realizadas com este lote
-                </h3>
-                <p className="mb-3 text-sm text-gray-500">
-                  Pessoas que receberam uma dose vinculada ao lote{' '}
-                  {loteEncontrado.code}.
-                </p>
-                {loadingApps ? (
-                  <div className="flex justify-center py-4">
-                    <Spin />
-                  </div>
-                ) : lotApps.length > 0 ? (
-                  <ul className="flex flex-col divide-y divide-gray-100">
-                    {lotApps.map((application) => (
-                      <li
-                        key={application.id}
-                        className="flex flex-col gap-1 py-3 text-sm"
-                      >
-                        <span className="font-medium text-gray-900">
-                          {application.patientName}
-                        </span>
-                        <span className="text-gray-500">
-                          {application.applicationDate
-                            ? application.applicationDate
-                                .split('-')
-                                .reverse()
-                                .join('/')
-                            : '—'}
-                        </span>
-                        <span className="text-gray-500">
-                          {application.professionalName}
-                          {application.professionalCofen
-                            ? ` · COFEN ${application.professionalCofen}`
-                            : ''}
-                        </span>
-                        <span className="text-gray-500">{application.unit}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-sm text-gray-500">
-                    Nenhuma aplicação registrada para este lote.
-                  </p>
-                )}
-              </div>
+          <div className="flex flex-col gap-3 rounded-lg bg-emerald-950 p-5 text-white sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs tracking-wide text-emerald-300 uppercase">Lote</p>
+              <p className="mt-1 text-xl font-bold">{loteEncontrado.code}</p>
+              <p className="mt-3 text-sm text-emerald-200">Fabricante</p>
+              <p className="text-sm font-medium">{loteEncontrado.manufacturer}</p>
             </div>
-          )}
-        </>
+            <div className="sm:text-right">
+              <p className="text-sm text-emerald-200">Vacina</p>
+              <p className="text-sm font-medium">{loteEncontrado.vaccineName}</p>
+              <p className="mt-2 text-sm text-emerald-200">Estoque atual</p>
+              <p className="text-sm font-medium">{loteEncontrado.quantity} doses</p>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-gray-100 bg-white p-4">
+            <h3 className="mb-2 font-semibold text-gray-900">Aplicações realizadas com este lote</h3>
+            <p className="mb-3 text-sm text-gray-500">
+              Pessoas que receberam uma dose vinculada ao lote {loteEncontrado.code}.
+            </p>
+            {aplicacoesDoLote.length > 0 ? (
+              <ul className="flex flex-col divide-y divide-gray-100">
+                {aplicacoesDoLote.map((application) => (
+                  <li key={application.id} className="flex flex-col gap-1 py-3 text-sm">
+                    <span className="font-medium text-gray-900">{application.patientName}</span>
+                    <span className="text-gray-500">
+                      {application.applicationDate.split('-').reverse().join('/')}
+                    </span>
+                    <span className="text-gray-500">
+                      {application.professionalName} · COFEN {application.professionalCofen || 'Não identificado'}
+                    </span>
+                    <span className="text-gray-500">{application.unit}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-gray-500">Nenhuma aplicação registrada para este lote.</p>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );
 }
 
-function CadernetaHistoricoTab({
-  events,
-  loading,
-}: {
-  events: HistoryEventRecord[];
-  loading: boolean;
-}) {
+function CadernetaHistoricoTab() {
   const [query, setQuery] = useState('');
   const [filtro, setFiltro] = useState<'todas' | 'cadastradas' | 'alteradas'>('todas');
+  const history = useMemo(() => getIntegratedHistory(), []);
 
-  const data = events.filter((entry) => {
+  const data = history.filter((entry) => {
     const isCaderneta =
-      entry.action === 'cadastrou-caderneta' ||
-      entry.action === 'alterou-caderneta';
+      entry.action === 'cadastrou-caderneta' || entry.action === 'alterou-caderneta';
     if (!isCaderneta) return false;
-    if (filtro === 'cadastradas' && entry.action !== 'cadastrou-caderneta')
-      return false;
-    if (filtro === 'alteradas' && entry.action !== 'alterou-caderneta')
-      return false;
+    if (filtro === 'cadastradas' && entry.action !== 'cadastrou-caderneta') return false;
+    if (filtro === 'alteradas' && entry.action !== 'alterou-caderneta') return false;
     return matchesQuery(entry, query);
   });
 
@@ -481,11 +331,7 @@ function CadernetaHistoricoTab({
     <div>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex-1">
-          <SearchBox
-            value={query}
-            onChange={setQuery}
-            placeholder="Buscar por paciente, CPF ou vacina"
-          />
+          <SearchBox value={query} onChange={setQuery} placeholder="Buscar por paciente, CPF ou vacina" />
         </div>
         <Segmented
           value={filtro}
@@ -497,73 +343,20 @@ function CadernetaHistoricoTab({
           ]}
         />
       </div>
-      <Table
-        columns={columns}
-        dataSource={data}
-        rowKey="id"
-        size="small"
-        loading={loading}
-        pagination={false}
-      />
+      <Table columns={columns} dataSource={data} rowKey="id" size="small" pagination={false} />
     </div>
   );
 }
 
+const tabItems = [
+  { key: 'registros', label: 'Registros', children: <RegistrosTab /> },
+  { key: 'aplicacoes', label: 'Aplicações', children: <AplicacoesTab /> },
+  { key: 'pacientes', label: 'Pacientes', children: <PacientesTab /> },
+  { key: 'lote', label: 'Lote', children: <LoteTab /> },
+  { key: 'caderneta', label: 'Caderneta', children: <CadernetaHistoricoTab /> },
+];
+
 function Historico() {
-  const [events, setEvents] = useState<HistoryEventRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      setLoading(true);
-      setError('');
-      try {
-        const list = await fetchHistoryEvents();
-        if (active) setEvents(list);
-      } catch (err) {
-        if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Não foi possível carregar os eventos do histórico.',
-          );
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const tabItems = [
-    {
-      key: 'registros',
-      label: 'Registros',
-      children: <RegistrosTab events={events} loading={loading} />,
-    },
-    {
-      key: 'aplicacoes',
-      label: 'Aplicações',
-      children: <AplicacoesTab events={events} loading={loading} />,
-    },
-    {
-      key: 'pacientes',
-      label: 'Pacientes',
-      children: <PacientesTab events={events} />,
-    },
-    { key: 'lote', label: 'Lote', children: <LoteTab /> },
-    {
-      key: 'caderneta',
-      label: 'Caderneta',
-      children: <CadernetaHistoricoTab events={events} loading={loading} />,
-    },
-  ];
-
   return (
     <div>
       <p className="text-sm text-gray-500">Consulta</p>
@@ -571,8 +364,6 @@ function Historico() {
       <p className="mt-1 text-sm text-gray-500">
         Consulte registros, aplicações, pacientes, lotes e cadernetas da unidade.
       </p>
-
-      {error && <Alert type="error" message={error} showIcon className="mt-4" />}
 
       <Tabs items={tabItems} className="mt-6" />
     </div>

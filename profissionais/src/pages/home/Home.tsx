@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, Table } from 'antd';
+import { Table } from 'antd';
 import {
   CheckCircleOutlined,
   FileDoneOutlined,
@@ -12,7 +12,7 @@ import {
 } from '@ant-design/icons';
 import { useUser } from '../../hooks/useUser';
 import { STOCK_CRITICAL_THRESHOLD } from '../../utils/stockRules';
-import { fetchDashboardData, type DashboardData } from '../../services/dashboardService';
+import { getDashboardData } from '../../services/dashboardService';
 import { getFirstName } from '../../utils/name';
 
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
@@ -26,7 +26,7 @@ function Card({ children, className = '' }: { children: ReactNode; className?: s
 interface IndicatorCardProps {
   icon: ReactNode;
   title: string;
-  value: number | string;
+  value: number;
   to: string;
 }
 
@@ -34,13 +34,13 @@ function IndicatorCard({ icon, title, value, to }: IndicatorCardProps) {
   return (
     <Link to={to} className="block rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2">
       <Card>
-      <div className="flex items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-lg text-emerald-700">
-          {icon}
-        </span>
-        <p className="text-sm font-medium text-gray-600">{title}</p>
-      </div>
-      <p className="mt-3 text-3xl font-bold text-gray-900">{value}</p>
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-lg text-emerald-700">
+            {icon}
+          </span>
+          <p className="text-sm font-medium text-gray-600">{title}</p>
+        </div>
+        <p className="mt-3 text-3xl font-bold text-gray-900">{value}</p>
       </Card>
     </Link>
   );
@@ -74,32 +74,8 @@ const stockColumns = [
 
 function Home() {
   const { userName } = useUser();
-  const [loading, setLoading] = useState(true);
-  const [dashboard, setDashboard] = useState<DashboardData>({
-    vacinasHoje: null,
-    cadernetasSemana: null,
-    vacinasMes: null,
-    lastApplications: [],
-    criticalStock: [],
-  });
 
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      setLoading(true);
-      try {
-        const data = await fetchDashboardData();
-        if (active) setDashboard(data);
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, []);
-
+  const dashboard = getDashboardData();
   const criticalStock = dashboard.criticalStock;
 
   return (
@@ -111,30 +87,25 @@ function Home() {
             Aqui está o resumo das atividades da sua unidade hoje.
           </p>
         </div>
-
       </div>
-
-      {dashboard.errorMessage && (
-        <Alert type="error" message={dashboard.errorMessage} showIcon className="mt-6" />
-      )}
 
       <div className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-3">
         <IndicatorCard
           icon={<CheckCircleOutlined />}
           title="Total de vacinas aplicadas hoje"
-          value={loading ? '...' : (dashboard.vacinasHoje ?? '—')}
+          value={dashboard.vacinasHoje}
           to="/historico"
         />
         <IndicatorCard
           icon={<FileDoneOutlined />}
           title="Total de cadernetas registradas esta semana"
-          value={loading ? '...' : (dashboard.cadernetasSemana ?? '—')}
+          value={dashboard.cadernetasSemana}
           to="/historico"
         />
         <IndicatorCard
           icon={<BarChartOutlined />}
           title="Total de vacinas aplicadas no mês"
-          value={loading ? '...' : (dashboard.vacinasMes ?? '—')}
+          value={dashboard.vacinasMes}
           to="/historico"
         />
       </div>
@@ -170,13 +141,16 @@ function Home() {
         </Card>
 
         <Card>
-          <Link to="/historico" className="block rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2">
-          <div className="mb-5 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-amber-700">
-              <WarningOutlined />
-              <h2 className="font-semibold text-gray-900">Estoque crítico</h2>
+          <Link
+            to="/historico"
+            className="block rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2"
+          >
+            <div className="mb-5 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-amber-700">
+                <WarningOutlined />
+                <h2 className="font-semibold text-gray-900">Estoque crítico</h2>
+              </div>
             </div>
-          </div>
           </Link>
 
           {criticalStock.length > 0 ? (

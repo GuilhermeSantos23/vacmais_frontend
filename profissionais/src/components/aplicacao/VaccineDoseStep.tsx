@@ -1,8 +1,9 @@
-import { Select } from 'antd';
+import { Select, Tooltip } from 'antd';
 import { Section, FieldError, FieldLabel } from './Section';
 import { RECORTES } from '../../data/vaccinesData';
 import { isRecorteAvailableForAge } from '../../utils/ageRules';
 import { getDoseStatus, type ApplicationFormErrors, type ApplicationFormValues } from '../../utils/applicationRules';
+import { hasMissingPreviousDose } from '../../utils/vaccineCards';
 import type { DoseEligibility } from '../../services/cadernetaService';
 import type { VaccinationRecord } from '../../types/vaccinationRecord';
 import type { Momento, VaccineOption } from '../../types/vaccine';
@@ -26,6 +27,13 @@ export default function VaccineDoseStep({
   onRecorteChange, onMomentoChange, onVacinaChange, onDoseChange,
 }: Props) {
   const momento = momentos.find((item) => item.id === values.momentoId);
+  const vaccineDoseIds = vacina
+    ? RECORTES.flatMap((recorte) =>
+        recorte.moments.flatMap((m) =>
+          m.vaccines.filter((v) => v.id === vacina.id).flatMap((v) => v.doses.map((d) => d.id)),
+        ),
+      )
+    : [];
 
   return (
     <Section title="Vacina e dose">
@@ -90,15 +98,28 @@ export default function VaccineDoseStep({
                 eligibilityByDose?.get(vacina.id.toLowerCase()) ??
                 eligibilityByDose?.get(vacina.name.toLowerCase());
               const blockedByBackend = backendEligibility ? !backendEligibility.podeSerAplicadaAgora : false;
-              const canRegister = status.canRegister && !blockedByBackend;
-              const statusText = blockedByBackend
-                ? backendEligibility?.motivo || 'Indisponível para aplicação no momento'
-                : status.kind === 'aplicada'
-                  ? status.message
-                  : `Prevista · ${status.message.toLowerCase()}`;
-              return (
+              const blockedByPreviousDose =
+                status.kind !== 'aplicada' &&
+                hasMissingPreviousDose(dose.id, vaccineDoseIds, (prevDoseId) =>
+                  records.some(
+                    (record) =>
+                      record.status === 'aplicada' &&
+                      record.vacinaId === vacina.id &&
+                      record.doseId === prevDoseId,
+                  ),
+                );
+              const canRegister = status.canRegister && !blockedByBackend && !blockedByPreviousDose;
+              const statusText = blockedByPreviousDose
+                ? 'Dose anterior não tomada.'
+                : blockedByBackend
+                  ? backendEligibility?.motivo || 'Indisponível para aplicação no momento'
+                  : status.kind === 'aplicada'
+                    ? status.message
+                    : `Prevista · ${status.message.toLowerCase()}`;
+              const row = (
                 <label
                   key={dose.id}
+                  title={blockedByPreviousDose ? 'Dose anterior não tomada.' : undefined}
                   className={`flex items-center justify-between gap-3 px-4 py-3 text-sm ${
                     canRegister ? 'cursor-pointer hover:bg-gray-50' : 'cursor-not-allowed bg-gray-50 text-gray-500'
                   }`}
@@ -115,10 +136,18 @@ export default function VaccineDoseStep({
                     />
                     <span className="font-medium text-gray-900">{dose.label}</span>
                   </span>
-                  <span className={status.kind === 'aplicada' ? 'text-xs font-semibold text-emerald-800' : 'text-xs text-gray-600'}>
+                  <span className={status.kind === 'aplicada' ? 'text-xs font-semibold text-emerald-800' : blockedByPreviousDose ? 'text-xs text-amber-700' : 'text-xs text-gray-600'}>
                     {statusText}
                   </span>
                 </label>
+              );
+
+              return blockedByPreviousDose ? (
+                <Tooltip key={dose.id} title="Dose anterior não tomada." trigger={['hover', 'focus', 'click']}>
+                  {row}
+                </Tooltip>
+              ) : (
+                row
               );
             })}
           </div>
