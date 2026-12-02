@@ -4,6 +4,9 @@ const COMMON_ENDPOINTS = {
     verifyTwoFactor: '/auth/2fa/verificar',
     resendTwoFactor: '/auth/2fa/reenviar',
     logout: '/auth/logout',
+    requestPasswordRecovery: '/auth/recuperacao/profissional/solicitar',
+    validatePasswordRecovery: '/auth/recuperacao/profissional/validar',
+    setNewPasswordFromRecovery: '/auth/recuperacao/profissional/nova-senha',
   },
   account: {
     me: '/conta/eu',

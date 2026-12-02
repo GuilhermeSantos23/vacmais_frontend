@@ -11,7 +11,7 @@ import {
   sair as sairApi,
   verificarDoisFatores,
 } from '../services/authService';
-import { clearSession } from '../services/sessionStore';
+import { clearSession, setMustChangePassword as storeMustChangePassword } from '../services/sessionStore';
 
 interface UserProviderProps { children: ReactNode; }
 
@@ -24,10 +24,12 @@ function UserProvider({ children }: UserProviderProps) {
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [twoFactorPending, setTwoFactorPending] = useState(false);
 
-  const applyAccount = useCallback((nextAccount: ContaAtual) => {
+  const applyAccount = useCallback((nextAccount: ContaAtual, mustChangeOverride?: boolean) => {
+    const mustChange = Boolean(mustChangeOverride ?? nextAccount.deve_trocar_senha);
     setAccount(nextAccount);
     setUserName(nextAccount.nome || '');
-    setMustChangePassword(Boolean(nextAccount.deve_trocar_senha));
+    setMustChangePassword(mustChange);
+    storeMustChangePassword(mustChange);
     setIsAuthenticated(true);
   }, []);
 
@@ -62,7 +64,7 @@ function UserProvider({ children }: UserProviderProps) {
     const result = await loginApi(cpf, senha, codigoAcesso);
     setTwoFactorPending(result.requiresTwoFactor);
     if (result.success && !result.requiresTwoFactor && result.account) {
-      applyAccount(result.account);
+      applyAccount(result.account, result.mustChangePassword);
     }
     return result;
   }
@@ -71,7 +73,7 @@ function UserProvider({ children }: UserProviderProps) {
     const result = await verificarDoisFatores(codigo);
     setTwoFactorPending(result.requiresTwoFactor);
     if (result.success && !result.requiresTwoFactor && result.account) {
-      applyAccount(result.account);
+      applyAccount(result.account, result.mustChangePassword);
     }
     return result;
   }
@@ -96,6 +98,16 @@ function UserProvider({ children }: UserProviderProps) {
     }
   }
 
+  async function refreshSession(): Promise<void> {
+    if (!possuiSessao()) return;
+    const current = await getCurrentAccount();
+    if (current.perfil !== 'profissional') {
+      clearSession();
+      throw new Error('Perfil de sessão incompatível.');
+    }
+    applyAccount(current);
+  }
+
   async function changePassword(
     senhaAtual: string,
     senhaNova: string,
@@ -111,7 +123,7 @@ function UserProvider({ children }: UserProviderProps) {
     <UserContext.Provider value={{
       userName, setUserName, avatarId, setAvatarId, account,
       isAuthenticated, isAuthLoading, mustChangePassword, twoFactorPending,
-      login, verifyTwoFactor, resendTwoFactor, cancelTwoFactor, logout, changePassword,
+      login, verifyTwoFactor, resendTwoFactor, cancelTwoFactor, logout, refreshSession, changePassword,
     }}>
       {children}
     </UserContext.Provider>

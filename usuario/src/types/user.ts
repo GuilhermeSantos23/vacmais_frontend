@@ -26,8 +26,8 @@ export interface RegisterData {
   cpf: string;
   // Data de nascimento no formato AAAA-MM-DD.
   birthDate: string;
-  motherName: string;
-  fatherName: string;
+  motherName?: string;
+  fatherName?: string;
   cep: string;
   email: string;
   password: string;

@@ -25,6 +25,7 @@ function Login() {
   const navigate = useNavigate();
   const location = useLocation();
   const cadastroSucesso = Boolean((location.state as { cadastroSucesso?: boolean } | null)?.cadastroSucesso);
+  const recuperacaoSucesso = Boolean((location.state as { recuperacaoSucesso?: boolean } | null)?.recuperacaoSucesso);
 
   useEffect(() => {
     if (!isAuthLoading && isAuthenticated) navigate(mustChangePassword ? '/alterar-senha' : '/home', { replace: true });
@@ -73,6 +74,7 @@ function Login() {
         <h2 className="text-2xl font-bold text-gray-900 sm:text-3xl">{twoFactorRequired ? 'Verificação em duas etapas' : 'Bem-vindo de volta'}</h2>
         <p className="mt-1 text-sm text-gray-500">{twoFactorRequired ? 'Informe o código enviado para seu e-mail.' : 'Acesse sua conta Vac+'}</p>
         {cadastroSucesso && !twoFactorRequired && <p className="mt-4 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700"><CheckCircleOutlined />Cadastro efetuado com sucesso</p>}
+        {recuperacaoSucesso && !twoFactorRequired && <p className="mt-4 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700"><CheckCircleOutlined />Senha redefinida com sucesso. Faça login com sua nova senha.</p>}
         {mensagemInfo && <p role="status" className="mt-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{mensagemInfo}</p>}
         {mensagemErroLogin && <p role="alert" className="mt-4 flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"><CloseCircleOutlined />{mensagemErroLogin}</p>}
         <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4" noValidate>

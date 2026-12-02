@@ -17,11 +17,26 @@ export interface ContaAtual {
   dois_fatores_ativo: boolean;
 }
 export interface ResultadoAutenticacao { success: boolean; requiresTwoFactor: boolean; message: string; account?: ContaAtual; mustChangePassword?: boolean; }
-interface RespostaLogin { dois_fatores_necessario: boolean; access_token?: string | null; desafio_token?: string | null; mensagem?: string | null; deve_trocar_senha?: boolean; }
+export interface RespostaLogin { dois_fatores_necessario: boolean; access_token?: string | null; desafio_token?: string | null; mensagem?: string | null; deve_trocar_senha?: boolean; }
+export interface DispositivoConectadoApi {
+  id?: number | string;
+  nome?: string;
+  dispositivo?: string;
+  navegador?: string;
+  browser?: string;
+  sistema_operacional?: string;
+  ip?: string;
+  localizacao?: string;
+  cidade?: string;
+  ultimo_acesso?: string;
+  criado_em?: string;
+  atual?: boolean;
+  tipo?: string;
+}
 
 function apenasDigitos(value: string) { return value.replace(/\D/g, ''); }
 
-async function concluirAutenticacao(response: RespostaLogin): Promise<ResultadoAutenticacao> {
+export async function concluirAutenticacao(response: RespostaLogin): Promise<ResultadoAutenticacao> {
   if (response.dois_fatores_necessario) {
     if (!response.desafio_token) throw new Error('O servidor não retornou o token da verificação em duas etapas.');
     setTwoFactorChallenge(response.desafio_token);
@@ -90,3 +105,16 @@ export async function alterarSenhaCidadao(senhaAtual: string, senhaNova: string,
 
 export function cancelarDoisFatoresCidadao(): void { clearTwoFactorChallenge(); }
 export function possuiSessaoCidadao(): boolean { return Boolean(getAccessToken()); }
+
+export async function configurarDoisFatores(ativo: boolean): Promise<{ dois_fatores_ativo: boolean; mensagem?: string }> {
+  return apiRequest<{ dois_fatores_ativo: boolean; mensagem?: string }>(ENDPOINTS.account.configureTwoFactor, {
+    method: 'PUT',
+    body: { ativo, dois_fatores_ativo: ativo },
+  });
+}
+
+export async function listarDispositivosConectados(): Promise<DispositivoConectadoApi[]> {
+  const result = await apiRequest<DispositivoConectadoApi[] | { dispositivos?: DispositivoConectadoApi[]; items?: DispositivoConectadoApi[] }>(ENDPOINTS.account.devices);
+  if (Array.isArray(result)) return result;
+  return result.dispositivos ?? result.items ?? [];
+}

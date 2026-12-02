@@ -19,6 +19,9 @@ export interface ContaAtual {
   id: number;
   nome: string;
   email: string;
+  cpf?: string | null;
+  cpf_numero?: string | null;
+  telefone?: string | null;
   unidade_id: number | null;
   unidade_codigo: string | null;
   unidade_nome: string | null;
